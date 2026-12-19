@@ -90,7 +90,7 @@ const FIELD=["LF","CF","RF","SS","2B","1B","3B","C","DH"];
 let BENCH=["SUB1","SUB2","SUB3","SUB4","SUB5","SUB6"];
 let PITCH=["SP1","SP2","SP3","SP4","SP5","RP1","RP2","RP3","RP4","RP5","RP6","CP"];
 let ALL_SLOTS=[...FIELD,...BENCH,...PITCH];
-const SETDECK_THRESHOLDS=[0,30,40,50,55,60,65,70,75,80,85,90,95,100,105,110,115,120,125,130,135,140,145,150,155,160,165,170,175,180,185,190,195,200];
+const SETDECK_THRESHOLDS=[0,30,40,50,55,60,65,70,75,80,85,90,95,100,105,110,115,120,125,130,135,140,145,150,155,160,165,170,175,180,185,190,195,200,205];
 
 const POSITION_BASE_BAT={power:4,contact:6,eye:6,patience:5,baserun:7,fielding:8};
 const POSITION_BASE_PIT={velocity:6,break:6,stuff:8,control:6,stamina:6,fielding:4};
@@ -192,7 +192,8 @@ const SETDECK_EFFECTS={
  185:{left:"상위 타선(1~2번) · 파워, 주루 +2",right:"선택 연도 타자 · 모든 능력치 +1"},
  190:{left:"선발 투수 · 구위 +1, 지구력 +1",right:"선택 연도 투수 · 모든 능력치 +1"},
  195:{left:"선택 팀 라이브&올스타&국가대표 · 모든 능력치 +1",right:"선택 팀 시그니처 · 모든 능력치 +1"},
- 200:{left:"선택 팀 타자 · 모든 능력치 +2",right:"선택 팀 투수 · 모든 능력치 +2"}
+ 200:{left:"선택 팀 타자 · 모든 능력치 +2",right:"선택 팀 투수 · 모든 능력치 +2"},
+  205:{left:"최근 7개 연도 선수 · 모든 능력치 +1",right:"선택 시작 연도부터 연속 3개 연도 선수 · 모든 능력치 +1"}
 };
 
 const MODES={
@@ -435,6 +436,11 @@ function receivesAllYearSetdeckEffects(p){
  // type 직접 판정까지 넣어 데이터/커스텀/클라우드 복원 경로가 달라도 동일하게 처리한다.
  return Boolean(p?.receivesAllYearEffects) || String(p?.type||"").trim()==="임팩트" || isYearlessImpact(p) || family(p)==="impact";
 }
+function receivesThreeYearEffect(p,startYear){
+ if(isYearlessImpact(p)||family(p)==="impact")return false;
+ const start=yearSortNumber(startYear),year=yearSortNumber(p.year);
+ return Number.isFinite(start)&&Number.isFinite(year)&&year>=start&&year<=start+2;
+}
 function receivesYearEffect(p,selectedYear){
  // 예전 정상 동작 규칙: 임팩트 카드는 카드 연도와 무관하게 모든 선택 연도 효과를 받는다.
  if(isYearlessImpact(p) || family(p)==="impact") return true;
@@ -453,7 +459,7 @@ function maxTraining(p){
  return {signature:25,gold:25,impact:18,national:22,allstar:30,other:30}[f]||30;
 }
 function maxAwakening(p){
- return ["impact","signature","gold","national"].includes(family(p))?9:0;
+ return family(p)==="gold"?12:(["impact","signature","gold","national"].includes(family(p))?9:0);
 }
 
 
@@ -722,9 +728,13 @@ function awakeningBonusMap(p,g=getGrowth(p)){
  const pitcher=["SP","RP","CP"].includes(p.pos),role=pitcher?"pitcher":"batter";
  const key=awakeningTableKey(p,g),table=key?AWAKENING_TABLES[role][key]:null;
  if(!table)return out;
- const lv=Math.max(0,Math.min(9,Number(g.awakening)||0));
- for(let n=1;n<=lv;n++){
+ const lv=Math.max(0,Math.min(family(p)==="gold"?12:9,Number(g.awakening)||0));
+ for(let n=1;n<=Math.min(9,lv);n++){
    for(const [k,v] of Object.entries(table[n]||{}))if(k in out)out[k]+=Number(v)||0;
+ }
+ if(family(p)==="gold"){
+  const extra=role==="pitcher"?{10:{velocity:1,control:1},11:{break:1,fielding:1},12:{stuff:1,stamina:1}}:{10:{eye:1,baserun:1},11:{contact:1,fielding:1},12:{power:1,patience:1}};
+  for(let n=10;n<=Math.min(12,lv);n++)for(const [k,v] of Object.entries(extra[n]))if(k in out)out[k]+=v;
  }
  return out;
 }
@@ -897,7 +907,7 @@ function specialBounds(p,faTeam){
  if(f==="signature")return [5,8];
  if(f==="season")return [4,7];
  if(f==="impact")return [4,7];
- if(f==="gold")return [3,6];
+ if(f==="gold")return [3,7];
  return [0,0];
 }
 function specialApplies(p,g=getGrowth(p)){
@@ -1269,6 +1279,10 @@ function setdeckBonusMap(p,slot,mode=currentMode){
      if(side==="left"&&teamOk&&batter)addSetdeckAll(out,2);
      if(side==="right"&&teamOk&&pitcher)addSetdeckAll(out,2);
      break;
+    case 205:
+     if(side==="left"){const current=new Date().getFullYear(),y=yearSortNumber(p.year);if(y>=current-6&&y<=current)addSetdeckAll(out,1);}
+     if(side==="right"&&receivesThreeYearEffect(p,selectedYear))addSetdeckAll(out,1);
+     break;
    }
 
    // 임팩트 전용 연도 호환 처리. 예전 정상 버전처럼 선택 연도와 관계없이 연도 효과를 직접 적용한다.
@@ -1370,6 +1384,7 @@ function effectiveSkillLevel(p,i,slot,mode=currentMode){
  if(NATIONAL_SKILLS.some(d=>d.id===x.id))return Math.min(i===0?6:5,x.level);
  const L=ensureLineupState(mode);let n=x.level;
  if(slot&&L.slots[slot]===p.id)for(const m of [10,20])if(Number(L.positionTraining[slot]??20)>=m&&positionSkillRows(slot,m,mode).includes(x.id))n++;
+ if(family(p)==="gold"&&Number(getGrowth(p).awakening)>=12&&i===0)n+=2;
  return Math.min(10,n);
 }
 function setPositionSkill(m,i,id){
@@ -1972,7 +1987,7 @@ function closeYearGridPicker(){
 function setdeckParamNeed(score,side){
  const text=SETDECK_EFFECTS[Number(score)]?.[side]||"";
  if(text.includes("선택된 선수"))return "player";
- if(text.includes("선택 연도"))return "year";
+ if(text.includes("선택 연도")||text.includes("시작 연도"))return "year";
  if(text.includes("선택 팀"))return "team";
  return null;
 }
