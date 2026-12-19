@@ -193,7 +193,7 @@ const SETDECK_EFFECTS={
  190:{left:"선발 투수 · 구위 +1, 지구력 +1",right:"선택 연도 투수 · 모든 능력치 +1"},
  195:{left:"선택 팀 라이브&올스타&국가대표 · 모든 능력치 +1",right:"선택 팀 시그니처 · 모든 능력치 +1"},
  200:{left:"선택 팀 타자 · 모든 능력치 +2",right:"선택 팀 투수 · 모든 능력치 +2"},
-  205:{left:"최근 7개 연도 선수 · 모든 능력치 +1",right:"선택 시작 연도부터 연속 3개 연도 선수 · 모든 능력치 +1"}
+ 205:{left:"최근 7개 연도 선수 · 모든 능력치 +1",right:"선택 시작 연도부터 연속 3개 연도 선수 · 모든 능력치 +1"}
 };
 
 const MODES={
@@ -436,11 +436,6 @@ function receivesAllYearSetdeckEffects(p){
  // type 직접 판정까지 넣어 데이터/커스텀/클라우드 복원 경로가 달라도 동일하게 처리한다.
  return Boolean(p?.receivesAllYearEffects) || String(p?.type||"").trim()==="임팩트" || isYearlessImpact(p) || family(p)==="impact";
 }
-function receivesThreeYearEffect(p,startYear){
- if(isYearlessImpact(p)||family(p)==="impact")return false;
- const start=yearSortNumber(startYear),year=yearSortNumber(p.year);
- return Number.isFinite(start)&&Number.isFinite(year)&&year>=start&&year<=start+2;
-}
 function receivesYearEffect(p,selectedYear){
  // 예전 정상 동작 규칙: 임팩트 카드는 카드 연도와 무관하게 모든 선택 연도 효과를 받는다.
  if(isYearlessImpact(p) || family(p)==="impact") return true;
@@ -459,7 +454,7 @@ function maxTraining(p){
  return {signature:25,gold:25,impact:18,national:22,allstar:30,other:30}[f]||30;
 }
 function maxAwakening(p){
- return family(p)==="gold"?12:(["impact","signature","gold","national"].includes(family(p))?9:0);
+ return family(p)==="gold"?12:( ["impact","signature","national"].includes(family(p))?9:0 );
 }
 
 
@@ -727,14 +722,13 @@ function awakeningBonusMap(p,g=getGrowth(p)){
  if(Number(g.enhance)<10)return out;
  const pitcher=["SP","RP","CP"].includes(p.pos),role=pitcher?"pitcher":"batter";
  const key=awakeningTableKey(p,g),table=key?AWAKENING_TABLES[role][key]:null;
- if(!table)return out;
  const lv=Math.max(0,Math.min(family(p)==="gold"?12:9,Number(g.awakening)||0));
- for(let n=1;n<=Math.min(9,lv);n++){
+ if(table)for(let n=1;n<=Math.min(9,lv);n++){
    for(const [k,v] of Object.entries(table[n]||{}))if(k in out)out[k]+=Number(v)||0;
  }
  if(family(p)==="gold"){
-  const extra=role==="pitcher"?{10:{velocity:1,control:1},11:{break:1,fielding:1},12:{stuff:1,stamina:1}}:{10:{eye:1,baserun:1},11:{contact:1,fielding:1},12:{power:1,patience:1}};
-  for(let n=10;n<=Math.min(12,lv);n++)for(const [k,v] of Object.entries(extra[n]))if(k in out)out[k]+=v;
+   const extra=role==="pitcher"?{10:{velocity:1,control:1},11:{break:1,fielding:1},12:{stuff:1,stamina:1}}:{10:{eye:1,baserun:1},11:{contact:1,fielding:1},12:{power:1,patience:1}};
+   for(let n=10;n<=Math.min(12,lv);n++)for(const [k,v] of Object.entries(extra[n]))if(k in out)out[k]+=v;
  }
  return out;
 }
@@ -1281,7 +1275,7 @@ function setdeckBonusMap(p,slot,mode=currentMode){
      break;
     case 205:
      if(side==="left"){const current=new Date().getFullYear(),y=yearSortNumber(p.year);if(y>=current-6&&y<=current)addSetdeckAll(out,1);}
-     if(side==="right"&&receivesThreeYearEffect(p,selectedYear))addSetdeckAll(out,1);
+     if(side==="right"){const start=yearSortNumber(selectedYear),y=yearSortNumber(p.year);if(Number.isFinite(start)&&Number.isFinite(y)&&y>=start&&y<=start+2)addSetdeckAll(out,1);}
      break;
    }
 
@@ -1838,7 +1832,7 @@ function lineupSetdeckInfo(mode=currentMode){
    const v=effectiveSetdeckScore(p);
    if(Number.isFinite(v)){total+=v;counted++}else unknown++;
  }
- return {total,unknown,counted,effectScore:Math.min(200,total)};
+ return {total,unknown,counted,effectScore:Math.min(205,total)};
 }
 
 
@@ -2059,7 +2053,7 @@ function renderSetdeckPosition(){
  const L=lineup(),info=lineupSetdeckInfo(),score=info.total,effectScore=info.effectScore;
  if($("setdeckValue"))$("setdeckValue").textContent=score;
  if($("setdeckUnknown"))$("setdeckUnknown").textContent=`${info.unknown}명`;
- if($("setdeckProgressBar"))$("setdeckProgressBar").style.width=`${Math.min(100,effectScore/200*100)}%`;
+ if($("setdeckProgressBar"))$("setdeckProgressBar").style.width=`${Math.min(100,effectScore/205*100)}%`;
 
  const unlocked=SETDECK_THRESHOLDS.filter(v=>v>0&&v<=effectScore&&SETDECK_EFFECTS[v]);
  if($("setdeckUnlockedText"))$("setdeckUnlockedText").textContent=`${unlocked.length}개 달성`;
@@ -2426,8 +2420,8 @@ function gameCardNameHTML(p){
  return `<span class="game-card-name-text" style="${nameStyle}">${esc(p.name)}</span>${withYear?`<span class="game-card-year" style="${nameStyle}">'${String(year).slice(-2)}</span>`:""}`;
 }
 function growthBadgeHTML(kind,level){
- const n=Math.max(0,Math.min(kind==='enhance'?10:9,Number(level)||0));
- const colors=['#393532','#514234','#685039','#80603b','#b09a65','#70a58e','#06bc98','#4568ed','#159bd1','#e7404c','#d436d9'];
+ const n=Math.max(0,Math.min(kind==='enhance'?10:12,Number(level)||0));
+ const colors=['#393532','#514234','#685039','#80603b','#b09a65','#70a58e','#06bc98','#4568ed','#159bd1','#e7404c','#d436d9','#4b176f','#073b8c'];
  return `<span class="growth-badge ${kind}" style="--badge-color:${colors[n]}" title="${kind==='enhance'?'강화':'각성'} +${n}" aria-label="${kind==='enhance'?'강화':'각성'} +${n}"><span>+${n}</span></span>`;
 }
 function gameGrowthText(p,g=getGrowth(p)){
@@ -3123,7 +3117,7 @@ function quickAwakeningHTML(p,g){
  if(!max)return "";
  const locked=g.enhance<10;
  const chips=Array.from({length:max+1},(_,i)=>i).map(i=>
-   `<div class="awake-chip-wrap"><button aria-label="각성 +${i}" aria-pressed="${g.awakening===i}" ${locked?"disabled":""} class="awake-chip a${Math.min(i,9)} ${g.awakening===i?"selected":""} ${locked?"locked":""}" onclick="setGrowthLevelExact('awakening',${i})">${growthBadgeHTML('awake',i)}</button></div>`
+   `<div class="awake-chip-wrap"><button aria-label="각성 +${i}" aria-pressed="${g.awakening===i}" ${locked?"disabled":""} class="awake-chip a${i} ${g.awakening===i?"selected":""} ${locked?"locked":""}" onclick="setGrowthLevelExact('awakening',${i})">${growthBadgeHTML('awake',i)}</button></div>`
  ).join("");
  return `<div class="growth-quick-row">
    <div class="growth-quick-label">각성</div>${chips}
